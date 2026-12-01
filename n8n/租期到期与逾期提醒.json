@@ -1,0 +1,173 @@
+{
+  "name": "电脑租赁管理系统｜租期到期与逾期提醒",
+  "active": false,
+  "description": "从本机租赁系统读取在租订单，生成手动提醒预览。",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "d39b24f4-d29e-41b3-b7e8-d7fdd73af78b",
+      "name": "手动运行",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "4293171c-a479-48cd-90b9-8bb3ac35af7e",
+      "name": "读取租赁系统订单",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "notes": "调用 Flask 的只读提醒接口。订单日期以租赁系统的上海业务日为准。",
+      "notesInFlow": true,
+      "parameters": {
+        "url": "http://host.docker.internal:5001/api/automation/renewal-reminders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function dayNumber(value) {\n  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) {\n    throw new Error('日期应为 YYYY-MM-DD 格式');\n  }\n  const day = new Date(value + 'T00:00:00.000Z');\n  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== value) {\n    throw new Error('日期无效：' + value);\n  }\n  return day.getTime() / 86400000;\n}\n\nreturn $input.all().map(({ json }, index) => {\n  const { scenario, as_of: asOf, orders } = json;\n  if (!Array.isArray(orders)) {\n    throw new Error('输入订单需要使用 orders 数组');\n  }\n\n  const businessDay = dayNumber(asOf);\n  const reminders = [];\n  const seen = new Set();\n  const counts = { upcoming: 0, due_today: 0, overdue: 0 };\n\n  for (const order of orders) {\n    if (order.status !== 'renting' || !order.due_on) {\n      continue;\n    }\n\n    const daysUntilDue = dayNumber(order.due_on) - businessDay;\n    if (daysUntilDue > 7) {\n      continue;\n    }\n    if (typeof order.order_no !== 'string' || !order.order_no.trim()) {\n      throw new Error('待提醒订单缺少订单编号');\n    }\n\n    let type = 'upcoming';\n    let description = '还有 ' + daysUntilDue + ' 天到期';\n    if (daysUntilDue === 0) {\n      type = 'due_today';\n      description = '今天到期';\n    } else if (daysUntilDue < 0) {\n      type = 'overdue';\n      description = '已逾期 ' + Math.abs(daysUntilDue) + ' 天';\n    }\n\n    const orderNo = order.order_no.trim();\n    const reminderKey = [orderNo, order.due_on, type].join('|');\n    if (seen.has(reminderKey)) {\n      continue;\n    }\n\n    seen.add(reminderKey);\n    counts[type] += 1;\n    const employee = order.employee_name?.trim() || '未指定经办人';\n    reminders.push({\n      order_no: orderNo,\n      due_on: order.due_on,\n      days_until_due: daysUntilDue,\n      reminder_type: type,\n      reminder_key: reminderKey,\n      text: orderNo + ' ' + description + '，到期日 ' + order.due_on + '，经办人 ' + employee,\n    });\n  }\n\n  reminders.sort((a, b) => a.days_until_due - b.days_until_due);\n  return {\n    json: {\n      scenario,\n      as_of: asOf,\n      reminder_count: reminders.length,\n      counts,\n      reminders,\n      preview_text: reminders.length ? reminders.map((item) => item.text).join('\\n') : '当前没有需要提醒的在租订单。',\n    },\n    pairedItem: { item: index },\n  };\n});"
+      },
+      "id": "1be08abc-062e-4fad-adc6-c4dcf982269f",
+      "name": "筛选在租订单并生成提醒",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        505,
+        0
+      ],
+      "notes": "仅处理租赁中的订单。筛选 7 天内到期、当天到期和逾期，按订单、到期日和类型在单次执行内去重。",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d8b87755-e498-4965-bf7c-2ca818c8f261",
+              "leftValue": "={{ $json.reminder_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "48539ceb-3138-44fc-b21f-672ad85565ad",
+      "name": "有待提醒的订单？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "e062fff9-008e-4c35-b7ae-c0013d2c587e",
+      "name": "提醒清单预览",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1050,
+        -95
+      ],
+      "notes": "打开节点的输出，查看提醒文案和订单明细。",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {},
+      "id": "54567afb-6532-448e-b4a9-b5e129f46455",
+      "name": "空名单结束",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1050,
+        145
+      ]
+    }
+  ],
+  "connections": {
+    "手动运行": {
+      "main": [
+        [
+          {
+            "node": "读取租赁系统订单",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "读取租赁系统订单": {
+      "main": [
+        [
+          {
+            "node": "筛选在租订单并生成提醒",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "筛选在租订单并生成提醒": {
+      "main": [
+        [
+          {
+            "node": "有待提醒的订单？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "有待提醒的订单？": {
+      "main": [
+        [
+          {
+            "node": "提醒清单预览",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "空名单结束",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Shanghai",
+    "saveManualExecutions": true
+  }
+}

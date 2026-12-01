@@ -1,0 +1,23 @@
+services:
+  n8n:
+    image: n8nio/n8n:2.49.9
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      TZ: Asia/Shanghai
+      GENERIC_TIMEZONE: Asia/Shanghai
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+  reminder-state:
+    image: n8nio/n8n:2.49.9
+    restart: unless-stopped
+    entrypoint: ["node", "/srv/reminder-state.mjs"]
+    volumes:
+      - "./reminder-state.mjs:/srv/reminder-state.mjs:ro"
+      - "reminder_state:/home/node/.n8n"
+
+volumes:
+  n8n_data:
+  reminder_state:

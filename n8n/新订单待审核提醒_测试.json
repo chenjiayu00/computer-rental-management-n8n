@@ -1,0 +1,311 @@
+{
+  "name": "电脑租赁管理系统｜新订单待审核提醒（测试）",
+  "active": false,
+  "description": "接收隔离测试库中已提交的待审核订单事件，发送 QQ 测试提醒并保存防重记录。",
+  "nodes": [
+    {
+      "id": "9253a4c6-e969-483d-b88b-64b796d69661",
+      "webhookId": "0463603c-b7a7-468a-b3eb-a49083982fe4",
+      "name": "接收测试订单事件",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rental-review-test",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "notes": "只接收来自本机 Flask 测试链路的已提交订单。",
+      "notesInFlow": true
+    },
+    {
+      "id": "ae7540bb-e470-4d10-af03-9e431622ea80",
+      "name": "生成待审核提醒",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const event = $json.body;\nif (!event || event.environment !== 'test' || event.event_type !== 'order.review_requested' ||\n    event.status !== 'review' || typeof event.event_id !== 'string' ||\n    !/^TEST-[A-F0-9]{10}-[0-9]{1,20}$/.test(event.event_id) ||\n    typeof event.order_no !== 'string' || !/^R-[0-9]{6,10}$/.test(event.order_no) ||\n    !Number.isSafeInteger(event.quantity) || event.quantity < 1 ||\n    typeof event.submitted_at !== 'string' || !Number.isFinite(Date.parse(event.submitted_at))) {\n  throw new Error('收到无效的测试待审核订单事件');\n}\n\nconst testRun = event.event_id.split('-')[1];\nreturn [{\n  json: {\n    scope: 'test',\n    order_no: 'TEST-' + testRun + '-' + event.order_no,\n    reminder_type: 'review',\n    subject: '【测试】新订单待审核 ' + event.order_no,\n    text: [\n      '一笔测试租赁订单已创建，状态为待审核。',\n      '',\n      '订单编号 ' + event.order_no,\n      '设备数量 ' + event.quantity + ' 台',\n      '提交时间 ' + event.submitted_at,\n      '',\n      '此邮件用于验证下单后的审核提醒。',\n    ].join('\\n'),\n  },\n  pairedItem: { item: 0 },\n}];"
+      }
+    },
+    {
+      "id": "318e500d-9810-48ef-9d09-000000000301",
+      "name": "领取提醒任务",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://reminder-state:8080/claim",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ scope: $json.scope, order_no: $json.order_no, due_on: $json.due_on, reminder_type: $json.reminder_type }) }}",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "318e500d-9810-48ef-9d09-000000000302",
+      "name": "是否领取成功？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        750,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "318e500d-9810-48ef-9d09-000000000309",
+              "leftValue": "={{ $json.send }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "318e500d-9810-48ef-9d09-000000000303",
+      "name": "发送 QQ 提醒邮件",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1000,
+        -100
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "operation": "send",
+        "fromEmail": "sender@example.com",
+        "toEmail": "recipient@example.com",
+        "subject": "={{ $('生成待审核提醒').item.json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $('生成待审核提醒').item.json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "318e500d-9810-48ef-9d09-000000000304",
+      "name": "跳过已处理或待核对的提醒",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        140
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "318e500d-9810-48ef-9d09-000000000305",
+      "name": "记录投递结果",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1255,
+        -205
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://reminder-state:8080/complete",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const accepted = Array.isArray($json.accepted) && $json.accepted.includes('recipient@example.com') && Boolean($json.messageId); return JSON.stringify({ ...$('领取提醒任务').item.json, outcome: accepted ? 'sent' : 'uncertain', message_id: $json.messageId || null, detail: accepted ? 'SMTP 已接收' : 'SMTP 结果待核对' }); })() }}",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "318e500d-9810-48ef-9d09-000000000306",
+      "name": "记录投递异常",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1255,
+        5
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://reminder-state:8080/complete",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const failure = $json.error; const message = typeof failure === 'string' ? failure : [failure?.message, failure?.description, failure?.code, $json.message].filter(Boolean).join(' '); const rejected = /\\b(?:EAUTH|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|535|550|551|552|553|554)\\b|all recipients were rejected|invalid login|invalid credentials/i.test(message); return JSON.stringify({ ...$('领取提醒任务').item.json, outcome: rejected ? 'failed' : 'uncertain', detail: rejected ? 'SMTP 明确拒绝或未建立连接' : '发送结果待核对' }); })() }}",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "1861e561-e177-4a8c-a01d-199f5a87fc7d",
+      "name": "返回通知结果",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1510,
+        30
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: $json.status, attempts: $json.attempts, order_no: $json.order_no }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "接收测试订单事件": {
+      "main": [
+        [
+          {
+            "node": "生成待审核提醒",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "生成待审核提醒": {
+      "main": [
+        [
+          {
+            "node": "领取提醒任务",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "领取提醒任务": {
+      "main": [
+        [
+          {
+            "node": "是否领取成功？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "是否领取成功？": {
+      "main": [
+        [
+          {
+            "node": "发送 QQ 提醒邮件",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "跳过已处理或待核对的提醒",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "发送 QQ 提醒邮件": {
+      "main": [
+        [
+          {
+            "node": "记录投递结果",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "记录投递异常",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "记录投递结果": {
+      "main": [
+        [
+          {
+            "node": "返回通知结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "记录投递异常": {
+      "main": [
+        [
+          {
+            "node": "返回通知结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "跳过已处理或待核对的提醒": {
+      "main": [
+        [
+          {
+            "node": "返回通知结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Shanghai"
+  }
+}

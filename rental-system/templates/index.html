@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>电脑租赁管理系统</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
+</head>
+<body>
+  <main class="login-screen" id="login-screen" hidden>
+    <div class="login-shell">
+      <div class="login-brand">
+        <div class="brand-mark" aria-hidden="true"><i></i></div>
+        <p>电脑租赁管理系统</p>
+        <div class="login-hardware" aria-hidden="true"><div class="hardware-screen"></div><div class="hardware-base"></div></div>
+      </div>
+      <form id="login-form" class="login-form" method="post">
+        <h1>登录</h1>
+        <p class="muted">管理员首次登录使用 MySQL 账号和密码。</p>
+        <label>账号<input name="username" autocomplete="username" maxlength="64" required></label>
+        <label for="login-password">密码</label>
+        <div class="password-wrap">
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          <button type="button" class="quiet" id="password-toggle" aria-pressed="false">显示密码</button>
+        </div>
+        <p class="form-error" id="login-error" role="alert" hidden></p>
+        <button type="submit" class="button primary login-submit">登录</button>
+      </form>
+    </div>
+  </main>
+
+  <div id="startup" class="startup" role="status">正在连接电脑租赁管理系统…</div>
+  <div id="shell" class="shell" hidden>
+    <aside class="sidebar">
+      <a class="brand" href="#dashboard"><span class="brand-mark" aria-hidden="true"><i></i></span><span>电脑租赁管理</span></a>
+      <nav id="navigation" aria-label="主菜单"></nav>
+      <div class="sidebar-status"><span></span>本机 MySQL</div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div id="breadcrumbs" class="breadcrumbs" aria-label="当前位置"></div>
+        <details id="account-menu" class="account-menu">
+          <summary aria-label="账户菜单"><span id="avatar" aria-hidden="true"></span><span id="account-name"></span><span class="chevron" aria-hidden="true"></span></summary>
+          <div class="account-popover">
+            <p id="account-role" class="muted"></p>
+            <button id="change-avatar" class="quiet" type="button">更换头像</button>
+            <button id="change-password" class="quiet" type="button">修改密码</button>
+            <button id="sign-out" class="quiet" type="button">退出登录</button>
+          </div>
+        </details>
+      </header>
+      <main id="workspace" class="content" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <dialog id="modal" aria-labelledby="modal-title">
+    <form id="modal-form" method="dialog">
+      <header class="modal-header"><h2 id="modal-title"></h2><button type="button" id="modal-close" class="quiet close-button" title="关闭" aria-label="关闭">×</button></header>
+      <div id="modal-content" class="modal-content"></div>
+      <p id="modal-error" class="form-error modal-error" role="alert" hidden></p>
+      <footer id="modal-actions" class="modal-actions"></footer>
+    </form>
+  </dialog>
+  <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
